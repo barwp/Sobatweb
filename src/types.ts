@@ -126,6 +126,8 @@ export interface TemplateItem {
   active: boolean;
   features: string[];
   colorPreview: string[];
+  tags?: string[];
+  defaultSections?: any[];
 }
 
 export interface MediaItem {

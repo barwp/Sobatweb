@@ -3,20 +3,12 @@ import { useApp } from '../../context/AppContext';
 import {
   LayoutDashboard,
   Globe,
-  FileText,
   Menu as MenuIcon,
-  Image as ImageIcon,
-  BookOpen,
-  Users,
-  Newspaper,
   Palette,
   Settings,
   LogOut,
   ChevronRight,
   ExternalLink,
-  ChevronDown,
-  Layers,
-  Sparkles,
   Link2,
   X,
   Eye,
@@ -37,24 +29,12 @@ export const SchoolDashboardLayout: React.FC<Props> = ({ children }) => {
   } = useApp();
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [websiteMenuOpen, setWebsiteMenuOpen] = useState(true);
-  const [contentMenuOpen, setContentMenuOpen] = useState(true);
-
   const navItemClass = (path: string) => {
-    const isActive = currentRoute === path;
-    return `w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
+    const isActive = path === '/dashboard' ? currentRoute === '/dashboard' : currentRoute.startsWith(path);
+    return `w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
       isActive
         ? 'bg-sky-600 text-white shadow-xs'
         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-    }`;
-  };
-
-  const subNavItemClass = (path: string) => {
-    const isActive = currentRoute === path;
-    return `w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-      isActive
-        ? 'bg-sky-50 text-sky-700 font-semibold'
-        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
     }`;
   };
 
@@ -78,20 +58,9 @@ export const SchoolDashboardLayout: React.FC<Props> = ({ children }) => {
           </div>
         </div>
 
-        {/* Action Button: Edit Website directly */}
-        <button
-          onClick={() => {
-            navigate(`/editor/${website.id}`);
-            setMobileDrawerOpen(false);
-          }}
-          className="w-full py-2.5 px-3 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-        >
-          <Palette className="w-4 h-4" />
-          <span>Buka Visual Editor</span>
-        </button>
-
         {/* Main Nav Menu */}
-        <div className="space-y-1">
+        <div className="space-y-1.5 pt-1">
+          {/* Dashboard */}
           <button
             onClick={() => {
               navigate('/dashboard');
@@ -105,167 +74,47 @@ export const SchoolDashboardLayout: React.FC<Props> = ({ children }) => {
             </span>
           </button>
 
-          {/* Website Submenu */}
-          <div className="pt-1">
-            <button
-              onClick={() => setWebsiteMenuOpen(!websiteMenuOpen)}
-              className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-bold text-slate-400 uppercase tracking-wider hover:text-slate-600"
-            >
-              <span>Website</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform ${
-                  websiteMenuOpen ? 'rotate-0' : '-rotate-90'
-                }`}
-              />
-            </button>
+          {/* Edit Website (Consolidated Menu) */}
+          <button
+            onClick={() => {
+              navigate(`/editor/${website.id}`);
+              setMobileDrawerOpen(false);
+            }}
+            className={navItemClass(`/editor`)}
+          >
+            <span className="flex items-center gap-2.5">
+              <Palette className="w-4 h-4 text-amber-500" />
+              <span>Edit Website</span>
+            </span>
+          </button>
 
-            {websiteMenuOpen && (
-              <div className="pl-2 space-y-0.5 mt-1 border-l-2 border-slate-100 ml-3">
-                <button
-                  onClick={() => {
-                    navigate(`/editor/${website.id}`);
-                    setMobileDrawerOpen(false);
-                  }}
-                  className={subNavItemClass(`/editor/${website.id}`)}
-                >
-                  <Palette className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Edit Website</span>
-                </button>
-                <button
-                  onClick={() => {
-                    navigate('/dashboard/website/pages');
-                    setMobileDrawerOpen(false);
-                  }}
-                  className={subNavItemClass('/dashboard/website/pages')}
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Halaman (Pages)</span>
-                </button>
-                <button
-                  onClick={() => {
-                    navigate('/dashboard/website/navigation');
-                    setMobileDrawerOpen(false);
-                  }}
-                  className={subNavItemClass('/dashboard/website/navigation')}
-                >
-                  <MenuIcon className="w-3.5 h-3.5" />
-                  <span>Navigasi Menu</span>
-                </button>
-                <button
-                  onClick={() => {
-                    navigate('/site/sobat');
-                    setMobileDrawerOpen(false);
-                  }}
-                  className={subNavItemClass('/site/sobat')}
-                >
-                  <Eye className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Preview Website</span>
-                </button>
-              </div>
-            )}
-          </div>
+          {/* Subdomain */}
+          <button
+            onClick={() => {
+              navigate('/dashboard/subdomain');
+              setMobileDrawerOpen(false);
+            }}
+            className={navItemClass('/dashboard/subdomain')}
+          >
+            <span className="flex items-center gap-2.5">
+              <Link2 className="w-4 h-4 text-indigo-500" />
+              <span>Subdomain</span>
+            </span>
+          </button>
 
-          {/* Content Submenu */}
-          <div className="pt-2">
-            <button
-              onClick={() => setContentMenuOpen(!contentMenuOpen)}
-              className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-bold text-slate-400 uppercase tracking-wider hover:text-slate-600"
-            >
-              <span>Konten Sekolah</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform ${
-                  contentMenuOpen ? 'rotate-0' : '-rotate-90'
-                }`}
-              />
-            </button>
-
-            {contentMenuOpen && (
-              <div className="pl-2 space-y-0.5 mt-1 border-l-2 border-slate-100 ml-3">
-                <button
-                  onClick={() => {
-                    navigate('/dashboard/content/news');
-                    setMobileDrawerOpen(false);
-                  }}
-                  className={subNavItemClass('/dashboard/content/news')}
-                >
-                  <Newspaper className="w-3.5 h-3.5 text-sky-600" />
-                  <span>Berita & Artikel</span>
-                </button>
-                <button
-                  onClick={() => {
-                    navigate('/dashboard/content/gallery');
-                    setMobileDrawerOpen(false);
-                  }}
-                  className={subNavItemClass('/dashboard/content/gallery')}
-                >
-                  <ImageIcon className="w-3.5 h-3.5 text-teal-600" />
-                  <span>Galeri Foto</span>
-                </button>
-                <button
-                  onClick={() => {
-                    navigate('/dashboard/content/teachers');
-                    setMobileDrawerOpen(false);
-                  }}
-                  className={subNavItemClass('/dashboard/content/teachers')}
-                >
-                  <Users className="w-3.5 h-3.5 text-violet-600" />
-                  <span>Guru & Pendidik</span>
-                </button>
-                <button
-                  onClick={() => {
-                    navigate('/dashboard/content/programs');
-                    setMobileDrawerOpen(false);
-                  }}
-                  className={subNavItemClass('/dashboard/content/programs')}
-                >
-                  <BookOpen className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Program Jurusan</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Media, Subdomain, Settings */}
-          <div className="pt-2 space-y-1">
-            <button
-              onClick={() => {
-                navigate('/dashboard/media');
-                setMobileDrawerOpen(false);
-              }}
-              className={navItemClass('/dashboard/media')}
-            >
-              <span className="flex items-center gap-2.5">
-                <ImageIcon className="w-4 h-4" />
-                <span>Media Library</span>
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                navigate('/dashboard/subdomain');
-                setMobileDrawerOpen(false);
-              }}
-              className={navItemClass('/dashboard/subdomain')}
-            >
-              <span className="flex items-center gap-2.5">
-                <Link2 className="w-4 h-4" />
-                <span>Subdomain</span>
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                navigate('/dashboard/settings');
-                setMobileDrawerOpen(false);
-              }}
-              className={navItemClass('/dashboard/settings')}
-            >
-              <span className="flex items-center gap-2.5">
-                <Settings className="w-4 h-4" />
-                <span>Pengaturan Sekolah</span>
-              </span>
-            </button>
-          </div>
+          {/* School Settings */}
+          <button
+            onClick={() => {
+              navigate('/dashboard/settings');
+              setMobileDrawerOpen(false);
+            }}
+            className={navItemClass('/dashboard/settings')}
+          >
+            <span className="flex items-center gap-2.5">
+              <Settings className="w-4 h-4 text-slate-500" />
+              <span>Pengaturan Sekolah</span>
+            </span>
+          </button>
         </div>
       </div>
 

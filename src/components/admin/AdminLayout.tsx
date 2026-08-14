@@ -4,17 +4,13 @@ import {
   ShieldCheck,
   LayoutDashboard,
   Building2,
-  Globe,
   Layout,
   Link2,
   History,
-  Users,
   LogOut,
-  ChevronRight,
   Menu as MenuIcon,
   X,
   ExternalLink,
-  Search,
 } from 'lucide-react';
 
 interface Props {
@@ -77,19 +73,6 @@ export const AdminLayout: React.FC<Props> = ({ children }) => {
             <span className="flex items-center gap-2.5">
               <Building2 className="w-4 h-4 text-sky-400" />
               <span>Kelola Akun Sekolah</span>
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
-              navigate('/admin/websites');
-              setMobileDrawerOpen(false);
-            }}
-            className={navItemClass('/admin/websites')}
-          >
-            <span className="flex items-center gap-2.5">
-              <Globe className="w-4 h-4 text-emerald-400" />
-              <span>Kelola Website Sekolah</span>
             </span>
           </button>
 

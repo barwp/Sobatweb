@@ -50,9 +50,14 @@ export const DashboardOverview: React.FC = () => {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-3 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold px-2.5 py-0.5 bg-slate-100 text-slate-700 rounded-md">
-                Template: <strong>{website.templateName}</strong>
-              </span>
+              <button
+                onClick={() => navigate('/dashboard/templates')}
+                className="text-xs font-semibold px-2.5 py-0.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-md transition-colors flex items-center gap-1.5"
+                title="Kelola & Ganti Template"
+              >
+                <Layers className="w-3 h-3 text-indigo-600" />
+                <span>Template: <strong>{website.templateName}</strong></span>
+              </button>
 
               {isChanged ? (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">

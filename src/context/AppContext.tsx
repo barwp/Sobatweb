@@ -94,6 +94,11 @@ interface AppContextType {
   subdomains: SubdomainItem[];
   templates: TemplateItem[];
   allTemplates: TemplateItem[];
+  setTemplates: React.Dispatch<React.SetStateAction<TemplateItem[]>>;
+  addTemplate: (tpl: Omit<TemplateItem, 'id'>) => void;
+  updateTemplate: (id: string, updated: Partial<TemplateItem>) => void;
+  deleteTemplate: (id: string) => void;
+  switchSchoolTemplate: (templateId: string, options?: { applyDefaultTheme?: boolean }) => void;
   activityLogs: ActivityLogItem[];
   selectedTemplateForOnboarding: TemplateItem | null;
   setSelectedTemplateForOnboarding: (tpl: TemplateItem | null) => void;
@@ -652,6 +657,90 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
+  const addTemplate = (tpl: Omit<TemplateItem, 'id'>) => {
+    const newTpl: TemplateItem = {
+      ...tpl,
+      id: `tpl-${Date.now()}`,
+      userCount: 0,
+      active: true,
+    };
+    setTemplates((prev) => [newTpl, ...prev]);
+    addToast({
+      type: 'success',
+      title: 'Template Berhasil Dibuat',
+      message: `Template "${newTpl.name}" siap digunakan oleh sekolah.`,
+    });
+  };
+
+  const updateTemplate = (id: string, updated: Partial<TemplateItem>) => {
+    setTemplates((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, ...updated } : t))
+    );
+    addToast({
+      type: 'success',
+      title: 'Template Diperbarui',
+      message: 'Perubahan template berhasil disimpan.',
+    });
+  };
+
+  const deleteTemplate = (id: string) => {
+    setTemplates((prev) => prev.filter((t) => t.id !== id));
+    addToast({
+      type: 'warning',
+      title: 'Template Dihapus',
+      message: 'Template telah dihapus dari katalog.',
+    });
+  };
+
+  const switchSchoolTemplate = (templateId: string, options: { applyDefaultTheme?: boolean } = { applyDefaultTheme: true }) => {
+    const tpl = templates.find((t) => t.id === templateId);
+    if (!tpl) return;
+
+    setWebsite((prev) => {
+      const now = new Date();
+      const timeStr = `${now.getDate()} Agu 2026, ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+      
+      const newTheme = options.applyDefaultTheme && tpl.colorPreview && tpl.colorPreview.length > 0 ? {
+        ...prev.theme,
+        primaryColor: tpl.colorPreview[0] || prev.theme.primaryColor,
+        primaryDark: tpl.colorPreview[1] || prev.theme.primaryDark,
+        accentColor: tpl.colorPreview[3] || tpl.colorPreview[2] || prev.theme.accentColor,
+      } : prev.theme;
+
+      const next: WebsiteData = {
+        ...prev,
+        templateId: tpl.id,
+        templateName: tpl.name,
+        theme: newTheme,
+        status: prev.status === 'published' ? 'changed' : prev.status,
+        lastUpdated: timeStr,
+      };
+
+      triggerAutoSave(next);
+      return next;
+    });
+
+    // Add activity log
+    const logItem: ActivityLogItem = {
+      id: `log-${Date.now()}`,
+      actor: currentSchool?.personInCharge || 'Admin Sekolah',
+      actorEmail: currentSchool?.email || 'admin@sekolah.sch.id',
+      role: currentUserRole,
+      action: `Ganti Template ke "${tpl.name}"`,
+      targetWebsite: currentSchool?.name || website.schoolName,
+      timestamp: 'Baru saja',
+      details: `Mengubah template website menjadi ${tpl.name}`,
+      type: 'template',
+    };
+    setActivityLogs((prev) => [logItem, ...prev]);
+
+    addToast({
+      type: 'success',
+      title: 'Template Berhasil Diterapkan! 🎨',
+      message: `Website kini menggunakan tata letak "${tpl.name}".`,
+    });
+  };
+
   const toggleSubdomainStatus = (subdomainId: string, status: 'active' | 'disabled') => {
     setSubdomains((prev) =>
       prev.map((s) => (s.id === subdomainId ? { ...s, status } : s))
@@ -727,6 +816,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         subdomains,
         templates,
         allTemplates: templates,
+        setTemplates,
+        addTemplate,
+        updateTemplate,
+        deleteTemplate,
+        switchSchoolTemplate,
         activityLogs,
         selectedTemplateForOnboarding,
         setSelectedTemplateForOnboarding,

@@ -12,6 +12,7 @@ import { ContentManagerView } from './components/dashboard/ContentManagerView';
 import { MediaLibraryView } from './components/dashboard/MediaLibraryView';
 import { SubdomainSettingsView } from './components/dashboard/SubdomainSettingsView';
 import { SchoolSettingsView } from './components/dashboard/SchoolSettingsView';
+import { SchoolTemplatesManagerView } from './components/dashboard/SchoolTemplatesManagerView';
 
 // Editor Views
 import { EditorLayout } from './components/editor/EditorLayout';
@@ -106,7 +107,15 @@ const AppContent: React.FC = () => {
     }
 
     // 5. School User Dashboard Routes (Default)
-    if (currentRoute === '/dashboard/pages') {
+    if (currentRoute === '/dashboard/templates' || currentRoute === '/dashboard/website/templates') {
+      return (
+        <SchoolDashboardLayout>
+          <SchoolTemplatesManagerView />
+        </SchoolDashboardLayout>
+      );
+    }
+
+    if (currentRoute === '/dashboard/pages' || currentRoute === '/dashboard/website/pages') {
       return (
         <SchoolDashboardLayout>
           <WebsitePagesManager />
@@ -114,7 +123,7 @@ const AppContent: React.FC = () => {
       );
     }
 
-    if (currentRoute === '/dashboard/navigation') {
+    if (currentRoute === '/dashboard/navigation' || currentRoute === '/dashboard/website/navigation') {
       return (
         <SchoolDashboardLayout>
           <NavigationManager />
@@ -122,7 +131,7 @@ const AppContent: React.FC = () => {
       );
     }
 
-    if (currentRoute === '/dashboard/content') {
+    if (currentRoute === '/dashboard/content' || currentRoute.startsWith('/dashboard/content/')) {
       return (
         <SchoolDashboardLayout>
           <ContentManagerView />
