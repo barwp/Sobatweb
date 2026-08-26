@@ -1,0 +1,29 @@
+{
+  "name": "sobatbe",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch index.ts",
+    "start": "bun index.ts",
+    "migrate": "bun database/migrate.ts",
+    "migrate:fresh": "bun database/migrate.ts --fresh",
+    "seed": "bun database/seed.ts",
+    "typecheck": "bunx tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "dependencies": {
+    "@hono/zod-validator": "^0.7.2",
+    "bcryptjs": "^3.0.2",
+    "hono": "^4.9.2",
+    "jose": "^6.0.13",
+    "mysql2": "^3.14.3",
+    "zod": "^4.0.17"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.20",
+    "prettier": "^3.9.6",
+    "typescript": "^5.9.2"
+  }
+}

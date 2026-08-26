@@ -1,6 +1,0 @@
-{
-  "name": "Edusite - School Website Builder",
-  "description": "Multi-tenant modern SaaS platform for schools to build, customize, and publish professional school websites with visual inline editing.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
