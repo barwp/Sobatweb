@@ -33,12 +33,27 @@ export interface AdminSchoolItem {
   websiteId?: string
   subdomain?: string
   fullDomain?: string
-  websiteStatus?: 'published' | 'draft'
+  websiteStatus?: 'published' | 'draft' | 'changed'
   templateName?: string
   userCount?: number
   storageUsedBytes?: number
   createdAt?: string
   updatedAt?: string
+  lastActive?: string
+}
+
+export interface AdminSchoolPayload {
+  name: string
+  npsn?: string
+  email: string
+  phone?: string
+  address?: string
+  personInCharge: string
+  subdomain: string
+  status: 'active' | 'suspended' | 'pending'
+  templateId?: number
+  city?: string
+  province?: string
 }
 
 export interface AdminUserItem {
@@ -62,7 +77,7 @@ export interface AdminWebsiteItem {
   name: string
   subdomain: string
   fullDomain: string
-  status: 'published' | 'draft'
+  status: 'published' | 'draft' | 'changed'
   pageCount: number
   publishedAt?: string
   updatedAt?: string
@@ -128,10 +143,10 @@ export const adminService = {
   getSchoolDetail: (id: string) =>
     api.get<ApiResponse<{ school: AdminSchoolItem; website: AdminWebsiteItem; users: AdminUserItem[]; storage: any; activity: AdminAuditLogItem[] }>>(`/admin/schools/${id}`),
 
-  createSchool: (data: Partial<AdminSchoolItem> & { ownerName?: string; password?: string; subdomain?: string; templateId?: string }) =>
+  createSchool: (data: AdminSchoolPayload) =>
     api.post<ApiResponse<{ schoolId: string; websiteId: string }>>('/admin/schools', data),
 
-  updateSchool: (id: string, data: Partial<AdminSchoolItem>) =>
+  updateSchool: (id: string, data: AdminSchoolPayload) =>
     api.patch<ApiResponse<null>>(`/admin/schools/${id}`, data),
 
   updateSchoolStatus: (id: string, status: 'active' | 'suspended' | 'pending' | 'deleted') =>

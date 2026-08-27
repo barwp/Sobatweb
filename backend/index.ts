@@ -26,7 +26,7 @@ app.use(
   '*',
   cors({
     origin: resolveCorsOrigin,
-    allowHeaders: ['Content-Type', 'Authorization', 'X-Request-ID'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Request-ID', 'X-Tenant-School-ID'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: false,
     maxAge: 86400,

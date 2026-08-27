@@ -2,6 +2,7 @@ import axios from 'axios'
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios'
 import type { ApiResponse, RefreshSession } from '@/types'
 import { refreshTokenStorage, tokenStorage } from '@/utils/storage'
+import { tenantContextStorage } from '@/utils/tenant-context'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
@@ -12,6 +13,8 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   const token = tokenStorage.get()
   if (token) config.headers.Authorization = `Bearer ${token}`
+  const tenantId = tenantContextStorage.get()?.schoolId
+  if (tenantId) config.headers['X-Tenant-School-ID'] = tenantId
   return config
 })
 

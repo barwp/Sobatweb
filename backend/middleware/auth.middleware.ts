@@ -3,6 +3,7 @@ import { verifyAccessToken } from '../utils/jwt'
 import { fail } from '../utils/response'
 import type { Variables, AuthUser } from '../types/hono'
 import { UserRepository } from '../repositories/UserRepository'
+import { pool } from '../config/database'
 export const authMiddleware = createMiddleware<{ Variables: Variables }>(async (c, next) => {
   const header = c.req.header('Authorization')
   if (!header?.startsWith('Bearer ') || header.length <= 7) return c.json(fail('Unauthorized'), 401)
@@ -22,6 +23,19 @@ export const authMiddleware = createMiddleware<{ Variables: Variables }>(async (
     }
     if (user.status !== 'active' || (user.role === 'school' && user.schoolStatus !== 'active'))
       return c.json(fail('Akun tidak aktif'), 403)
+
+    const tenantHeader = c.req.header('X-Tenant-School-ID')
+    if (user.role === 'admin' && tenantHeader) {
+      if (!/^\d+$/.test(tenantHeader) || Number(tenantHeader) <= 0)
+        return c.json(fail('Konteks sekolah tidak valid'), 400)
+
+      const [schools] = await pool.execute<any[]>(
+        "SELECT id FROM schools WHERE id=? AND status != 'deleted' LIMIT 1",
+        [Number(tenantHeader)],
+      )
+      if (!schools[0]) return c.json(fail('Sekolah untuk konteks editor tidak ditemukan'), 404)
+      user.schoolId = Number(schools[0].id)
+    }
     c.set('user', user)
     await next()
   } catch {

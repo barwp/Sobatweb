@@ -15,7 +15,7 @@ describe('development CORS', () => {
           headers: {
             Origin: origin,
             'Access-Control-Request-Method': 'POST',
-            'Access-Control-Request-Headers': 'content-type',
+            'Access-Control-Request-Headers': 'content-type,x-tenant-school-id',
           },
         }),
       )
@@ -24,6 +24,7 @@ describe('development CORS', () => {
       expect(response.headers.get('Access-Control-Allow-Origin')).toBe(origin)
       expect(response.headers.get('Access-Control-Allow-Methods')).toContain('POST')
       expect(response.headers.get('Access-Control-Allow-Headers')).toContain('Content-Type')
+      expect(response.headers.get('Access-Control-Allow-Headers')).toContain('X-Tenant-School-ID')
     })
   }
 

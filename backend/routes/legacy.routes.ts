@@ -22,6 +22,10 @@ import type { RowDataPacket } from 'mysql2/promise'
 import { timezoneSchema } from '../validators/school.validator'
 import { SchoolService } from '../services/SchoolService'
 import { createTemplatePages } from '../services/TemplateBlueprintService'
+import { createAdminSchoolSchema, updateAdminSchoolSchema } from '../validators/admin-school.validator'
+import { validationErrors } from '../middleware/validation.middleware'
+import { isDuplicateError } from '../utils/errors'
+import type { PoolConnection } from 'mysql2/promise'
 export const api = new Hono<{ Variables: Variables }>()
 
 // ============================================================
@@ -89,7 +93,7 @@ const userData = (r: any): AuthUser => ({
   status: r.status,
 })
 async function websiteFor(u: AuthUser) {
-  const ownershipClause = u.role === 'school' ? 'WHERE w.school_id = ?' : 'WHERE 1 = 1'
+  const ownershipClause = u.schoolId ? 'WHERE w.school_id = ?' : 'WHERE 1 = 1'
   const sql = `
     SELECT
       ${websiteColumns.split(',').map((column) => `w.${column}`).join(',')},
@@ -104,8 +108,138 @@ async function websiteFor(u: AuthUser) {
     ORDER BY w.id
     LIMIT 1
   `
-  const [r] = await pool.execute<WebsiteRow[]>(sql, u.role === 'school' ? [u.schoolId] : [])
+  const [r] = await pool.execute<WebsiteRow[]>(sql, u.schoolId ? [u.schoolId] : [])
   return r[0]
+}
+
+const defaultTheme = {
+  primaryColor: '#0284c7', primaryDark: '#0369a1', accentColor: '#f59e0b', borderRadius: 'md',
+}
+
+async function insertDefaultPages(conn: PoolConnection, websiteId: number, schoolName: string) {
+  const createdPages: Array<{ id: number; name: string; slug: string; isHome: boolean }> = []
+  for (const [pageIndex, page] of createTemplatePages(schoolName).entries()) {
+    const [created] = await conn.execute<any>(
+      "INSERT INTO pages(website_id, name, slug, status, is_home, sort_order) VALUES(?, ?, ?, 'draft', ?, ?)",
+      [websiteId, page.name, page.slug, !!page.isHome, pageIndex + 1],
+    )
+    createdPages.push({ id: Number(created.insertId), name: page.name, slug: page.slug, isHome: !!page.isHome })
+    for (const [sectionIndex, section] of page.sections.entries()) {
+      await conn.execute(
+        'INSERT INTO website_sections(website_id, page_id, type, anchor, title, subtitle, content, settings, hidden, sort_order) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [websiteId, created.insertId, section.type, `${section.type.replaceAll('_', '-')}-${sectionIndex + 1}`, section.title, section.subtitle ?? null, JSON.stringify(section.content), JSON.stringify(section.settings ?? {}), false, sectionIndex + 1],
+      )
+    }
+  }
+  for (const [index, page] of createdPages.entries()) {
+    const url = page.isHome ? '/' : `/${page.slug}`
+    await conn.execute(
+      'INSERT INTO navigation_items(website_id,label,url,link_target,target,sort_order,is_system) VALUES(?,?,?,?,?, ?, true)',
+      [websiteId, page.name, url, JSON.stringify({ type: 'page', pageId: String(page.id) }), '_self', index + 1],
+    )
+  }
+  return createdPages
+}
+
+async function findRepairSubdomain(conn: PoolConnection, preferred: string): Promise<string> {
+  const base = slugify(preferred).slice(0, 54) || 'sekolah'
+  for (let suffix = 0; suffix < 1_000; suffix++) {
+    const candidate = suffix ? `${base}-${suffix + 1}` : base
+    if (RESERVED_SUBDOMAINS.has(candidate)) continue
+    const [rows] = await conn.execute<ExistsRow[]>(
+      `SELECT (EXISTS(SELECT 1 FROM websites WHERE subdomain=? LIMIT 1)
+        OR EXISTS(SELECT 1 FROM subdomains WHERE subdomain=? LIMIT 1)) AS taken`,
+      [candidate, candidate],
+    )
+    if (!rows[0]?.taken) return candidate
+  }
+  throw new Error('Tidak dapat membuat subdomain unik untuk sekolah')
+}
+
+async function createWebsiteResources(
+  conn: PoolConnection,
+  school: { id: number; name: string },
+  subdomain: string,
+  requestedTemplateId?: number,
+  schoolStatus: 'active' | 'suspended' | 'pending' = 'active',
+) {
+  const [templates] = requestedTemplateId
+    ? await conn.execute<any[]>('SELECT id FROM templates WHERE id=? AND active=true LIMIT 1', [requestedTemplateId])
+    : await conn.query<any[]>('SELECT id FROM templates WHERE active=true ORDER BY id ASC LIMIT 1')
+  if (requestedTemplateId && !templates[0]) throw new Error('Template yang dipilih tidak tersedia')
+  const templateId = templates[0]?.id ?? null
+  const fullDomain = `${subdomain}.${env.BASE_DOMAIN}`
+  const [created] = await conn.execute<any>(
+    `INSERT INTO websites(school_id, template_id, name, subdomain, full_domain, status, theme, seo)
+     VALUES(?, ?, ?, ?, ?, 'draft', ?, ?)`,
+    [school.id, templateId, `Website ${school.name}`, subdomain, fullDomain, JSON.stringify(defaultTheme), JSON.stringify({ title: school.name, description: `Website resmi ${school.name}` })],
+  )
+  const websiteId = Number(created.insertId)
+  await conn.execute(
+    'INSERT INTO subdomains(school_id, website_id, subdomain, full_domain, status, ssl_active) VALUES(?, ?, ?, ?, ?, false)',
+    [school.id, websiteId, subdomain, fullDomain, schoolStatus === 'active' ? 'active' : 'disabled'],
+  )
+  const pages = await insertDefaultPages(conn, websiteId, school.name)
+  return { websiteId, homePage: pages.find((page) => page.isHome) ?? pages[0] }
+}
+
+async function ensureTenantWebsite(conn: PoolConnection, school: any) {
+  const [websites] = await conn.execute<any[]>('SELECT * FROM websites WHERE school_id=? ORDER BY id LIMIT 1 FOR UPDATE', [school.id])
+  let website = websites[0]
+  if (!website) {
+    const subdomain = await findRepairSubdomain(conn, school.npsn || school.name)
+    const created = await createWebsiteResources(conn, { id: Number(school.id), name: school.name }, subdomain, undefined, school.status)
+    const [rows] = await conn.execute<any[]>('SELECT * FROM websites WHERE id=?', [created.websiteId])
+    return { website: rows[0], homePage: created.homePage }
+  }
+
+  if (!website.template_id) {
+    const [templates] = await conn.query<any[]>('SELECT id FROM templates WHERE active=true ORDER BY id ASC LIMIT 1')
+    if (templates[0]) {
+      await conn.execute('UPDATE websites SET template_id=? WHERE id=?', [templates[0].id, website.id])
+      website.template_id = templates[0].id
+    }
+  }
+
+  const [domainRows] = await conn.execute<any[]>('SELECT id FROM subdomains WHERE website_id=? LIMIT 1', [website.id])
+  if (!domainRows[0]) {
+    await conn.execute(
+      "INSERT INTO subdomains(school_id,website_id,subdomain,full_domain,status,ssl_active) VALUES(?,?,?,?,'active',false)",
+      [school.id, website.id, website.subdomain, website.full_domain],
+    )
+  }
+
+  const [pages] = await conn.execute<any[]>('SELECT id,name,slug,is_home AS isHome FROM pages WHERE website_id=? ORDER BY is_home DESC,sort_order,id', [website.id])
+  if (!pages[0]) {
+    const createdPages = await insertDefaultPages(conn, Number(website.id), school.name)
+    return { website, homePage: createdPages.find((page) => page.isHome) ?? createdPages[0] }
+  }
+  let homePage = pages.find((page) => !!page.isHome)
+  if (!homePage) {
+    await conn.execute('UPDATE pages SET is_home=(id=?) WHERE website_id=?', [pages[0].id, website.id])
+    homePage = pages[0]
+  }
+  const [sectionCount] = await conn.execute<CountRow[]>('SELECT COUNT(*) AS total FROM website_sections WHERE website_id=?', [website.id])
+  if (!Number(sectionCount[0]?.total)) {
+    const homeBlueprint = createTemplatePages(school.name)[0]
+    for (const [sectionIndex, section] of homeBlueprint.sections.entries()) {
+      await conn.execute(
+        'INSERT INTO website_sections(website_id,page_id,type,anchor,title,subtitle,content,settings,hidden,sort_order) VALUES(?,?,?,?,?,?,?,?,false,?)',
+        [website.id, homePage.id, section.type, `${section.type.replaceAll('_', '-')}-${sectionIndex + 1}`, section.title, section.subtitle ?? null, JSON.stringify(section.content), JSON.stringify(section.settings ?? {}), sectionIndex + 1],
+      )
+    }
+  }
+  const [navigationCount] = await conn.execute<CountRow[]>('SELECT COUNT(*) AS total FROM navigation_items WHERE website_id=?', [website.id])
+  if (!Number(navigationCount[0]?.total)) {
+    for (const [index, page] of pages.entries()) {
+      const url = Number(page.id) === Number(homePage.id) ? '/' : `/${page.slug}`
+      await conn.execute(
+        'INSERT INTO navigation_items(website_id,label,url,link_target,target,sort_order,is_system) VALUES(?,?,?,?,?, ?, true)',
+        [website.id, page.name, url, JSON.stringify({ type: 'page', pageId: String(page.id) }), '_self', index + 1],
+      )
+    }
+  }
+  return { website, homePage }
 }
 function mapWebsite(w: WebsiteRow, pages: PageRow[] = [], sections: LegacySectionRow[] = [], navigation: NavigationRow[] = []) {
   return {
@@ -1081,6 +1215,7 @@ admin.get('/schools', async (c) => {
       w.subdomain, w.full_domain, w.full_domain AS fullDomain,
       w.status AS website_status, w.status AS websiteStatus,
       t.name AS template_name, t.name AS templateName,
+      (SELECT MAX(u.last_login_at) FROM users u WHERE u.school_id = s.id) AS lastActive,
       (SELECT COUNT(*) FROM users u WHERE u.school_id = s.id) AS user_count,
       (SELECT COUNT(*) FROM users u WHERE u.school_id = s.id) AS userCount,
       (SELECT COALESCE(SUM(file_size), 0) FROM media m WHERE m.school_id = s.id) AS storage_used_bytes,
@@ -1112,7 +1247,7 @@ admin.get('/schools', async (c) => {
 
 admin.get('/schools/:id', async (c) => {
   const schoolId = id(c.req.param('id'))
-  const [schools] = await pool.execute<any[]>(`SELECT ${schoolColumns} FROM schools WHERE id=?`, [schoolId])
+  const [schools] = await pool.execute<any[]>(`SELECT ${schoolColumns}, person_in_charge AS personInCharge FROM schools WHERE id=?`, [schoolId])
   if (!schools[0]) return c.json(fail('Sekolah tidak ditemukan'), 404)
 
   const [websites] = await pool.execute<any[]>(
@@ -1150,82 +1285,68 @@ admin.get('/schools/:id', async (c) => {
 
 admin.post('/schools', async (c) => {
   const u = c.get('user')
-  const b = await c.req.json()
-  const name = String(b.name || '').trim()
-  const email = String(b.email || '').trim().toLowerCase()
-  const subdomainName = slugify(b.subdomain || b.name || 'sekolah')
-
-  if (!name || !email) return c.json(fail('Nama dan email wajib diisi'), 422)
+  const parsed = createAdminSchoolSchema.safeParse(await c.req.json())
+  if (!parsed.success)
+    return c.json(fail('Periksa kembali data sekolah', validationErrors(parsed.error)), 422)
+  const b = parsed.data
+  if (RESERVED_SUBDOMAINS.has(b.subdomain))
+    return c.json(fail('Subdomain tidak dapat digunakan', { subdomain: 'Subdomain ini dicadangkan oleh sistem' }), 422)
 
   const conn = await pool.getConnection()
   try {
     await conn.beginTransaction()
 
-    const [s] = await conn.execute<any>(
-      `INSERT INTO schools(name, person_in_charge, email, phone, npsn, address, city, province, description, status)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
-      [
-        name,
-        b.personInCharge || name,
-        email,
-        b.phone || '',
-        b.npsn || null,
-        b.address || 'Alamat Sekolah',
-        b.city || '',
-        b.province || '',
-        b.description || `Profil sekolah ${name}`,
-      ],
+    const [duplicates] = await conn.execute<any[]>(
+      `SELECT
+        EXISTS(SELECT 1 FROM users WHERE email=? LIMIT 1) AS emailTaken,
+        EXISTS(SELECT 1 FROM schools WHERE npsn=? LIMIT 1) AS npsnTaken,
+        (EXISTS(SELECT 1 FROM websites WHERE subdomain=? LIMIT 1)
+          OR EXISTS(SELECT 1 FROM subdomains WHERE subdomain=? LIMIT 1)) AS subdomainTaken`,
+      [b.email, b.npsn ?? null, b.subdomain, b.subdomain],
     )
-    const schoolId = s.insertId
-
-    const [usr] = await conn.execute<any>(
-      `INSERT INTO users(school_id, name, email, password, role, status) VALUES(?, ?, ?, ?, 'school', 'active')`,
-      [schoolId, b.ownerName || `Admin ${name}`, email, await Bun.password.hash(b.password || 'password123')],
-    )
-
-    const [tpl] = await conn.query<any[]>('SELECT id FROM templates WHERE active=true ORDER BY id ASC LIMIT 1')
-    const templateId = b.templateId ? id(b.templateId) : (tpl[0]?.id ?? null)
-
-    const [web] = await conn.execute<any>(
-      `INSERT INTO websites(school_id, template_id, name, subdomain, full_domain, status, theme, seo)
-       VALUES(?, ?, ?, ?, ?, 'draft', ?, ?)`,
-      [
-        schoolId,
-        templateId,
-        `Website ${name}`,
-        subdomainName,
-        `${subdomainName}.${env.BASE_DOMAIN}`,
-        JSON.stringify({ primaryColor: '#0284c7', primaryDark: '#0369a1', accentColor: '#f59e0b', borderRadius: 'md' }),
-        JSON.stringify({ title: name, description: `Website resmi ${name}` }),
-      ],
-    )
-    const websiteId = web.insertId
-
-    await conn.execute(
-      `INSERT INTO subdomains(school_id, website_id, subdomain, full_domain, status, ssl_active) VALUES(?, ?, ?, ?, 'active', false)`,
-      [schoolId, websiteId, subdomainName, `${subdomainName}.${env.BASE_DOMAIN}`],
-    )
-
-    const pages = createTemplatePages(name)
-    for (const [pageIndex, page] of pages.entries()) {
-      const [created] = await conn.execute<any>(
-        'INSERT INTO pages(website_id, name, slug, status, is_home, sort_order) VALUES(?, ?, ?, \'draft\', ?, ?)',
-        [websiteId, page.name, page.slug, !!page.isHome, pageIndex + 1],
-      )
-      for (const [sectionIndex, section] of page.sections.entries()) {
-        await conn.execute(
-          'INSERT INTO website_sections(website_id, page_id, type, anchor, title, subtitle, content, settings, hidden, sort_order) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [websiteId, created.insertId, section.type, `${section.type.replaceAll('_', '-')}-${sectionIndex + 1}`, section.title, section.subtitle ?? null, JSON.stringify(section.content), JSON.stringify(section.settings ?? {}), false, sectionIndex + 1],
-        )
-      }
+    const conflictErrors: Record<string, string> = {}
+    if (duplicates[0]?.emailTaken) conflictErrors.email = 'Email sudah digunakan'
+    if (b.npsn && duplicates[0]?.npsnTaken) conflictErrors.npsn = 'NPSN sudah digunakan'
+    if (duplicates[0]?.subdomainTaken) conflictErrors.subdomain = 'Subdomain sudah digunakan oleh sekolah lain'
+    if (Object.keys(conflictErrors).length) {
+      await conn.rollback()
+      return c.json(fail(Object.values(conflictErrors)[0], conflictErrors), 409)
     }
 
+    const [s] = await conn.execute<any>(
+      `INSERT INTO schools(name, person_in_charge, email, phone, npsn, address, city, province, description, status)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        b.name,
+        b.personInCharge,
+        b.email,
+        b.phone ?? '',
+        b.npsn ?? null,
+        b.address ?? '',
+        '',
+        '',
+        `Profil sekolah ${b.name}`,
+        b.status,
+      ],
+    )
+    const schoolId = Number(s.insertId)
+
+    await conn.execute<any>(
+      `INSERT INTO users(school_id, name, email, password, role, status) VALUES(?, ?, ?, ?, 'school', 'active')`,
+      [schoolId, b.personInCharge, b.email, await Bun.password.hash('password123')],
+    )
+    const { websiteId } = await createWebsiteResources(conn, { id: schoolId, name: b.name }, b.subdomain, b.templateId, b.status)
+
     await conn.commit()
-    await logActivity(pool, u, `Sekolah baru dibuat: ${name}`, 'user', schoolId, websiteId)
+    await logActivity(pool, u, `Sekolah baru dibuat: ${b.name}`, 'user', websiteId, null, schoolId)
     return c.json(ok({ schoolId: String(schoolId), websiteId: String(websiteId) }, 'Sekolah berhasil dibuat'), 201)
   } catch (err) {
     await conn.rollback()
-    return c.json(fail(normalizeApiError(err).message), 400)
+    console.error(JSON.stringify({ endpoint: 'POST /api/admin/schools', userId: u.id, message: err instanceof Error ? err.message : String(err), stack: err instanceof Error ? err.stack : undefined }))
+    if (isDuplicateError(err)) return c.json(fail('Email, NPSN, atau subdomain sudah digunakan'), 409)
+    if (err instanceof Error && err.message === 'Template yang dipilih tidak tersedia')
+      return c.json(fail(err.message, { templateId: err.message }), 422)
+    throw err
   } finally {
     conn.release()
   }
@@ -1234,35 +1355,69 @@ admin.post('/schools', async (c) => {
 admin.patch('/schools/:id', async (c) => {
   const u = c.get('user')
   const schoolId = id(c.req.param('id'))
-  const b = await c.req.json()
+  const parsed = updateAdminSchoolSchema.safeParse(await c.req.json())
+  if (!parsed.success)
+    return c.json(fail('Periksa kembali data sekolah', validationErrors(parsed.error)), 422)
+  const b = parsed.data
+  if (RESERVED_SUBDOMAINS.has(b.subdomain))
+    return c.json(fail('Subdomain tidak dapat digunakan', { subdomain: 'Subdomain ini dicadangkan oleh sistem' }), 422)
 
-  await pool.execute(
-    `UPDATE schools SET name=?, person_in_charge=?, email=?, phone=?, address=?, city=?, province=?, npsn=?, description=? WHERE id=?`,
-    [
-      b.name,
-      b.personInCharge || b.person_in_charge,
-      b.email,
-      b.phone ?? '',
-      b.address ?? '',
-      b.city ?? '',
-      b.province ?? '',
-      b.npsn ?? null,
-      b.description ?? '',
-      schoolId,
-    ],
-  )
-  await logActivity(pool, u, `Perbarui profil sekolah #${schoolId}`, 'user', schoolId)
-  return c.json(ok({}, 'Data sekolah diperbarui'))
+  const conn = await pool.getConnection()
+  try {
+    await conn.beginTransaction()
+    const [schools] = await conn.execute<any[]>('SELECT id FROM schools WHERE id=? FOR UPDATE', [schoolId])
+    if (!schools[0]) {
+      await conn.rollback()
+      return c.json(fail('Sekolah tidak ditemukan'), 404)
+    }
+    const [duplicates] = await conn.execute<any[]>(
+      `SELECT
+        EXISTS(SELECT 1 FROM users WHERE email=? AND school_id<>? LIMIT 1) AS emailTaken,
+        EXISTS(SELECT 1 FROM schools WHERE npsn=? AND id<>? LIMIT 1) AS npsnTaken,
+        (EXISTS(SELECT 1 FROM websites WHERE subdomain=? AND school_id<>? LIMIT 1)
+          OR EXISTS(SELECT 1 FROM subdomains WHERE subdomain=? AND school_id<>? LIMIT 1)) AS subdomainTaken`,
+      [b.email, schoolId, b.npsn ?? null, schoolId, b.subdomain, schoolId, b.subdomain, schoolId],
+    )
+    const conflictErrors: Record<string, string> = {}
+    if (duplicates[0]?.emailTaken) conflictErrors.email = 'Email sudah digunakan'
+    if (b.npsn && duplicates[0]?.npsnTaken) conflictErrors.npsn = 'NPSN sudah digunakan'
+    if (duplicates[0]?.subdomainTaken) conflictErrors.subdomain = 'Subdomain sudah digunakan oleh sekolah lain'
+    if (Object.keys(conflictErrors).length) {
+      await conn.rollback()
+      return c.json(fail(Object.values(conflictErrors)[0], conflictErrors), 409)
+    }
+
+    await conn.execute(
+      `UPDATE schools SET name=?, person_in_charge=?, email=?, phone=?, address=?, city=?, province=?, npsn=?, status=? WHERE id=?`,
+      [b.name, b.personInCharge, b.email, b.phone ?? '', b.address ?? '', b.city ?? '', b.province ?? '', b.npsn ?? null, b.status, schoolId],
+    )
+    const fullDomain = `${b.subdomain}.${env.BASE_DOMAIN}`
+    await conn.execute('UPDATE websites SET subdomain=?,full_domain=? WHERE school_id=?', [b.subdomain, fullDomain, schoolId])
+    await conn.execute('UPDATE subdomains SET subdomain=?,full_domain=?,status=? WHERE school_id=?', [b.subdomain, fullDomain, b.status === 'active' ? 'active' : 'disabled', schoolId])
+    await conn.execute('UPDATE users SET email=? WHERE school_id=? AND role=\'school\' ORDER BY id LIMIT 1', [b.email, schoolId])
+    await conn.commit()
+    await logActivity(pool, u, `Perbarui profil sekolah #${schoolId}`, 'user', null, null, schoolId)
+    return c.json(ok({}, 'Data sekolah diperbarui'))
+  } catch (err) {
+    await conn.rollback()
+    if (isDuplicateError(err)) return c.json(fail('Email, NPSN, atau subdomain sudah digunakan'), 409)
+    throw err
+  } finally {
+    conn.release()
+  }
 })
 
 admin.patch('/schools/:id/status', async (c) => {
   const u = c.get('user')
   const schoolId = id(c.req.param('id'))
   const b = await c.req.json()
-  const nextStatus = b.status || 'active'
+  const nextStatus = String(b.status || '')
+  if (!['active', 'suspended'].includes(nextStatus)) return c.json(fail('Status sekolah tidak valid'), 422)
 
-  await pool.execute('UPDATE schools SET status=? WHERE id=?', [nextStatus, schoolId])
-  await logActivity(pool, u, `Ubah status sekolah #${schoolId} menjadi ${nextStatus}`, 'user', schoolId)
+  const [result] = await pool.execute<any>('UPDATE schools SET status=? WHERE id=?', [nextStatus, schoolId])
+  if (!result.affectedRows) return c.json(fail('Sekolah tidak ditemukan'), 404)
+  await pool.execute('UPDATE subdomains SET status=? WHERE school_id=?', [nextStatus === 'active' ? 'active' : 'disabled', schoolId])
+  await logActivity(pool, u, `Ubah status sekolah #${schoolId} menjadi ${nextStatus}`, 'user', null, null, schoolId)
   return c.json(ok({}, `Status sekolah diperbarui menjadi ${nextStatus}`))
 })
 
@@ -1270,7 +1425,7 @@ admin.post('/schools/:id/restore', async (c) => {
   const u = c.get('user')
   const schoolId = id(c.req.param('id'))
   await pool.execute("UPDATE schools SET status='active' WHERE id=?", [schoolId])
-  await logActivity(pool, u, `Restore sekolah #${schoolId} dari trash`, 'user', schoolId)
+  await logActivity(pool, u, `Restore sekolah #${schoolId} dari trash`, 'user', null, null, schoolId)
   return c.json(ok({}, 'Sekolah berhasil dipulihkan'))
 })
 
@@ -1285,7 +1440,7 @@ admin.delete('/schools/:id', async (c) => {
     return c.json(ok({}, 'Sekolah dihapus permanen'))
   } else {
     await pool.execute("UPDATE schools SET status='deleted' WHERE id=?", [schoolId])
-    await logActivity(pool, u, `Pindahkan sekolah #${schoolId} ke trash`, 'user', schoolId)
+    await logActivity(pool, u, `Pindahkan sekolah #${schoolId} ke trash`, 'user', null, null, schoolId)
     return c.json(ok({}, 'Sekolah dipindahkan ke trash'))
   }
 })
@@ -1313,7 +1468,7 @@ admin.post('/schools/:id/users', async (c) => {
     `INSERT INTO users(school_id, name, email, password, role, status) VALUES(?, ?, ?, ?, 'school', 'active')`,
     [schoolId, name, email, passwordHash],
   )
-  await logActivity(pool, u, `Tambah user ${email} ke sekolah #${schoolId}`, 'user', schoolId)
+  await logActivity(pool, u, `Tambah user ${email} ke sekolah #${schoolId}`, 'user', null, null, schoolId)
   return c.json(ok({ id: String(r.insertId), schoolId, name, email }, 'User sekolah ditambahkan'), 201)
 })
 
@@ -1449,7 +1604,7 @@ admin.patch('/websites/:id/status', async (c) => {
   const publishedAt = nextStatus === 'published' ? new Date() : null
 
   await pool.execute('UPDATE websites SET status=?, published_at=? WHERE id=?', [nextStatus, publishedAt, webId])
-  await logActivity(pool, u, `Status website #${webId} diubah menjadi ${nextStatus}`, 'publish', undefined, webId)
+  await logActivity(pool, u, `Status website #${webId} diubah menjadi ${nextStatus}`, 'publish', webId)
   return c.json(ok({}, `Status website diperbarui menjadi ${nextStatus}`))
 })
 
@@ -1640,7 +1795,7 @@ admin.patch('/school-requests/:id/approve', async (c) => {
   await pool.execute("UPDATE schools SET status='active' WHERE id=?", [schoolId])
   await pool.execute("UPDATE users SET status='active' WHERE school_id=?", [schoolId])
   await pool.execute("UPDATE subdomains SET status='active' WHERE school_id=?", [schoolId])
-  await logActivity(pool, u, `Persetujuan sekolah #${schoolId} disetujui`, 'user', schoolId)
+  await logActivity(pool, u, `Persetujuan sekolah #${schoolId} disetujui`, 'user', null, null, schoolId)
   return c.json(ok({}, 'Permohonan sekolah disetujui'))
 })
 
@@ -1648,7 +1803,7 @@ admin.patch('/school-requests/:id/reject', async (c) => {
   const u = c.get('user')
   const schoolId = id(c.req.param('id'))
   await pool.execute("UPDATE schools SET status='suspended' WHERE id=?", [schoolId])
-  await logActivity(pool, u, `Persetujuan sekolah #${schoolId} ditolak`, 'user', schoolId)
+  await logActivity(pool, u, `Persetujuan sekolah #${schoolId} ditolak`, 'user', null, null, schoolId)
   return c.json(ok({}, 'Permohonan sekolah ditolak'))
 })
 
@@ -1702,23 +1857,26 @@ admin.post('/superadmin-context/:schoolId', async (c) => {
   }
 
   const schoolId = id(paramVal)
-  const [schools] = await pool.execute<any[]>(`SELECT ${schoolColumns} FROM schools WHERE id=?`, [schoolId])
-  if (!schools[0]) return c.json(fail('Sekolah tidak ditemukan'), 404)
-
-  const [websites] = await pool.execute<any[]>(`SELECT w.* FROM websites w WHERE w.school_id=?`, [schoolId])
-  const website = websites[0] ?? null
-  let homePage = null
-  if (website) {
-    const [pages] = await pool.execute<any[]>('SELECT id, name, slug FROM pages WHERE website_id=? ORDER BY is_home DESC, sort_order ASC LIMIT 1', [website.id])
-    homePage = pages[0] ?? null
+  if (!Number.isInteger(schoolId) || schoolId <= 0) return c.json(fail('ID Sekolah tidak valid'), 400)
+  const conn = await pool.getConnection()
+  try {
+    await conn.beginTransaction()
+    const [schools] = await conn.execute<any[]>(`SELECT ${schoolColumns} FROM schools WHERE id=? AND status != 'deleted' FOR UPDATE`, [schoolId])
+    if (!schools[0]) {
+      await conn.rollback()
+      return c.json(fail('Sekolah tidak ditemukan'), 404)
+    }
+    const { website, homePage } = await ensureTenantWebsite(conn, schools[0])
+    await conn.commit()
+    await logActivity(pool, u, `SuperAdmin buka tenant: ${schools[0].name}`, 'user', Number(website.id), null, schoolId)
+    return c.json(ok({ school: schools[0], website, homePage }, 'SuperAdmin tenant mode aktif'))
+  } catch (err) {
+    await conn.rollback()
+    console.error(JSON.stringify({ endpoint: 'POST /api/admin/superadmin-context/:schoolId', userId: u.id, schoolId, message: err instanceof Error ? err.message : String(err), stack: err instanceof Error ? err.stack : undefined }))
+    throw err
+  } finally {
+    conn.release()
   }
-
-  await logActivity(pool, u, `SuperAdmin buka tenant: ${schools[0].name}`, 'user', schoolId, website?.id)
-  return c.json(ok({
-    school: schools[0],
-    website,
-    homePage,
-  }, 'SuperAdmin tenant mode aktif'))
 })
 
 api.route('/admin', admin)

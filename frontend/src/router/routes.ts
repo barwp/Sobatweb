@@ -43,7 +43,7 @@ export const routes: RouteRecordRaw[] = [
       { path: 'trash', component: () => import('@/views/admin/AdminView.vue'), meta: { title: 'Trash / Sampah' } },
     ],
   },
-  { path: '/editor/:pageId?', component: () => import('@/layouts/EditorLayout.vue'), meta: { requiresAuth: true, role: 'school' }, children: [{ path: '', component: () => import('@/views/editor/WebsiteEditorView.vue'), meta: { title: 'Website Editor' } }] },
+  { path: '/editor/:pageId?', component: () => import('@/layouts/EditorLayout.vue'), meta: { requiresAuth: true, roles: ['school', 'admin'] }, children: [{ path: '', component: () => import('@/views/editor/WebsiteEditorView.vue'), meta: { title: 'Website Editor' } }] },
   { path: '/onboarding', component: () => import('@/views/onboarding/OnboardingView.vue'), meta: { requiresAuth: true, role: 'school', title: 'Onboarding' } },
   {
     path: '/site', component: () => import('@/layouts/PublicLayout.vue'),

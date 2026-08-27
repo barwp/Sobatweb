@@ -4,6 +4,7 @@ import type { AuthSession, AuthUser, LoginPayload, RegisterPayload } from '@/typ
 import { authService } from '@/services/auth.service'
 import { normalizeApiError } from '@/utils/error-handler'
 import { refreshTokenStorage, tokenStorage } from '@/utils/storage'
+import { tenantContextStorage } from '@/utils/tenant-context'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<AuthUser | null>(null)
@@ -14,6 +15,7 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => Boolean(accessToken.value && user.value))
 
   function saveSession(session: AuthSession): void {
+    tenantContextStorage.remove()
     user.value = session.user
     accessToken.value = session.accessToken
     refreshToken.value = session.refreshToken
@@ -66,6 +68,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function clearSession(): void {
+    tenantContextStorage.remove()
     user.value = null
     accessToken.value = null
     refreshToken.value = null

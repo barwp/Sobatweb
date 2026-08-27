@@ -5,6 +5,7 @@ import { loginSchema, registerSchema } from '../validators/auth.validator'
 import { idParamSchema, paginationSchema } from '../validators/common.validator'
 import { subdomainValidator } from '../validators/subdomain.validator'
 import { validationErrors } from '../middleware/validation.middleware'
+import { createAdminSchoolSchema } from '../validators/admin-school.validator'
 describe('validation hardening', () => {
   test('normalizes email and rejects mass assignment', () => {
     expect(loginSchema.parse({ email: '  TEST@EMAIL.COM ', password: 'password123' }).email).toBe(
@@ -125,5 +126,39 @@ describe('school timezone validation', () => {
     }
     expect(timezoneSchema.safeParse('WIB').success).toBeFalse()
     expect(timezoneSchema.safeParse('invalid/timezone').success).toBeFalse()
+  })
+})
+
+describe('admin school validation', () => {
+  const valid = {
+    name: 'SMK Pengujian',
+    npsn: '12345678',
+    email: 'admin@pengujian.sch.id',
+    phone: '',
+    address: '',
+    personInCharge: 'Admin Sekolah',
+    subdomain: 'smk-pengujian',
+    status: 'active',
+  }
+
+  test('normalizes optional empty strings without accepting unused properties', () => {
+    const result = createAdminSchoolSchema.safeParse(valid)
+    expect(result.success).toBeTrue()
+    if (result.success) {
+      expect(result.data.phone).toBeUndefined()
+      expect(result.data.address).toBeUndefined()
+    }
+    expect(createAdminSchoolSchema.safeParse({ ...valid, ownerName: 'field lama' }).success).toBeFalse()
+  })
+
+  test('returns field errors for invalid email, NPSN, and subdomain', () => {
+    const result = createAdminSchoolSchema.safeParse({ ...valid, email: 'invalid', npsn: '123', subdomain: '-invalid' })
+    expect(result.success).toBeFalse()
+    if (!result.success) {
+      const errors = validationErrors(result.error)
+      expect(errors.email).toBe('Format email tidak valid')
+      expect(errors.npsn).toBe('NPSN harus terdiri dari 8 digit')
+      expect(errors.subdomain).toBeDefined()
+    }
   })
 })
