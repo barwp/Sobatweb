@@ -1,0 +1,11 @@
+<script setup lang="ts">
+import { RouterView } from 'vue-router'
+import ToastContainer from '@/components/common/ToastContainer.vue'
+</script>
+
+<template>
+  <div class="flex min-h-screen flex-col bg-slate-100 font-sans text-slate-900 antialiased selection:bg-blue-600 selection:text-white">
+    <main class="flex flex-1 flex-col"><RouterView /></main>
+  </div>
+  <ToastContainer />
+</template>

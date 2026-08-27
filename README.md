@@ -36,38 +36,44 @@ Frontend:
 - Axios (`^1.19.0`)
 - Vue Router (`^5.2.0`)
 
-Backend menggunakan aplikasi terpisah bernama **SobatBE**.
+Backend berada di folder `backend/` dan menggunakan Bun, Hono, TypeScript, serta MySQL.
 
 ## Project Structure
 
 ```text
-src/
-├── assets/       # Gambar dan stylesheet global
-├── components/   # Komponen UI umum, layout, dan visual editor
-├── data/         # Preset section dan data mock pengembangan
-├── layouts/      # Shell halaman untuk auth, dashboard, admin, editor, dan situs publik
-├── router/       # Definisi rute, metadata, dan navigation guards
-├── services/     # Client Axios dan akses endpoint SobatBE
-├── stores/       # State dan aksi aplikasi berbasis Pinia
-├── types/        # Tipe dan interface TypeScript
-├── utils/        # Utilitas storage, tanggal, dan penanganan error
-└── views/        # Halaman auth, dashboard, admin, editor, onboarding, dan situs publik
+Sobatweb/
+├── frontend/          # Aplikasi Vue, visual editor, dan template website
+│   ├── public/        # Aset publik dan preview tiga template Luma
+│   ├── src/           # Source code aplikasi Vue
+│   ├── Template/      # Source template asli
+│   └── package.json
+├── backend/           # REST API SobatBE, migrasi, seed, dan upload
+│   ├── database/      # Migrasi dan seed MySQL
+│   ├── src/           # Source code API
+│   ├── storage/       # Penyimpanan upload lokal
+│   └── package.json
+├── PRD.md
+└── README.md
 ```
 
 ## Installation
 
 ```bash
-git clone https://github.com/Vincent1920/Sobatweb-vue.git
-cd Sobatweb-vue
+git clone https://github.com/barwp/Sobatweb.git
+cd Sobatweb/frontend
 npm install
+
+cd ../backend
+bun install
 ```
 
 ## Environment Configuration
 
-Salin konfigurasi contoh sebelum menjalankan aplikasi:
+Salin konfigurasi contoh untuk frontend dan backend sebelum menjalankan aplikasi:
 
-```bash
-cp .env.example .env
+```powershell
+Copy-Item frontend/.env.example frontend/.env
+Copy-Item backend/.env.example backend/.env
 ```
 
 Variabel yang tersedia di `.env.example`:
@@ -75,11 +81,29 @@ Variabel yang tersedia di `.env.example`:
 - `VITE_API_BASE_URL` — base URL REST API SobatBE.
 - `VITE_USE_MOCKS` — mengaktifkan atau menonaktifkan data mock untuk pengembangan.
 
-Sesuaikan nilainya dengan environment lokal. Jangan commit file `.env` atau kredensial ke repository.
+Sesuaikan nilainya dengan environment lokal. Pastikan MySQL aktif, lalu siapkan struktur databasenya:
+
+```powershell
+cd backend
+bun run migrate
+bun run seed
+```
+
+Jangan commit file `.env` atau kredensial ke repository.
 
 ## Development
 
-```bash
+Terminal pertama:
+
+```powershell
+cd backend
+bun run dev
+```
+
+Terminal kedua:
+
+```powershell
+cd frontend
 npm run dev
 ```
 
@@ -88,29 +112,32 @@ Vite menggunakan alamat development standar yang ditampilkan di terminal saat se
 Pemeriksaan TypeScript dapat dijalankan dengan:
 
 ```bash
+cd frontend
 npm run type-check
 ```
 
 ## Production Build
 
 ```bash
+cd frontend
 npm run build
 ```
 
 Untuk melihat hasil build secara lokal:
 
 ```bash
+cd frontend
 npm run preview
 ```
 
 ## Frontend-Backend Architecture
 
 ```text
-Sobatweb-vue
+frontend/
      │
      │ REST API
      ▼
-   SobatBE
+  backend/
      │
      ▼
     MySQL
