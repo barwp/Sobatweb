@@ -1,0 +1,17 @@
+{
+  "name": "sobatweb-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sobatweb Edusite Platform - Multi-Tenant School Website Builder",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --prefix frontend",
+    "db:migrate": "npm run migrate --prefix backend",
+    "db:seed": "npm run seed --prefix backend",
+    "db:reset": "npm run migrate:fresh --prefix backend"
+  },
+  "keywords": ["vue3", "hono", "bun", "mysql", "website-builder", "multi-tenant"],
+  "author": "Vincent Luhulima",
+  "license": "Proprietary"
+}
