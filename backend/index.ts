@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { serveStatic } from 'hono/bun'
+import net from 'node:net'
 import { api } from './routes'
 import { env } from './config/env'
 import { errorHandler } from './middleware/error.middleware'
@@ -11,13 +12,12 @@ import { securityHeaders } from './middleware/securityHeaders.middleware'
 import { jsonBodyLimit } from './middleware/bodyLimit.middleware'
 import type { Variables } from './types/hono'
 import { resolveCorsOrigin } from './config/cors'
+
 const app = new Hono<{ Variables: Variables }>()
+
 app.use('*', requestId)
 app.use('/uploads/*', async (c, next) => {
   await next()
-  // Didaftarkan sebelum secureHeaders agar override ini dijalankan terakhir.
-  // Template berada di frontend (port/domain berbeda), jadi media publik
-  // memang harus dapat dipakai sebagai gambar lintas-origin.
   c.header('Cross-Origin-Resource-Policy', 'cross-origin')
   c.header('Cache-Control', 'public, max-age=31536000, immutable')
 })
@@ -53,4 +53,24 @@ app.notFound((c) =>
     404,
   ),
 )
-export default { port: env.PORT, fetch: app.fetch }
+
+async function findAvailablePort(startPort: number): Promise<number> {
+  return new Promise((resolve) => {
+    const server = net.createServer()
+    server.listen(startPort, () => {
+      const { port } = server.address() as net.AddressInfo
+      server.close(() => resolve(port))
+    })
+    server.on('error', () => {
+      resolve(findAvailablePort(startPort + 1))
+    })
+  })
+}
+
+const activePort = await findAvailablePort(env.PORT)
+
+if (activePort !== env.PORT) {
+  console.log(`⚠️ Port ${env.PORT} sedang digunakan. Server backend otomatis dialihkan ke port ${activePort}`)
+}
+
+export default { port: activePort, fetch: app.fetch }
