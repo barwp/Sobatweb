@@ -18,12 +18,49 @@ interface TableRow extends RowDataPacket {
   tableName: string
 }
 
-function printConnectionError(): void {
-  console.error('Database connection failed.\n')
-  console.error(`Host     : ${env.DB_HOST}`)
-  console.error(`Port     : ${env.DB_PORT}`)
-  console.error(`Database : ${env.DB_DATABASE}\n`)
-  console.error('Make sure MySQL is running and check your .env.')
+function printConnectionError(error: unknown): void {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
+  const message = error instanceof Error ? error.message : String(error)
+
+  console.error('\n❌ Gagal Terhubung ke Database MySQL!\n')
+  console.error(`  Host     : ${env.DB_HOST}`)
+  console.error(`  Port     : ${env.DB_PORT}`)
+  console.error(`  Database : ${env.DB_DATABASE}`)
+  console.error(`  Username : ${env.DB_USERNAME}`)
+  console.error(`  Error    : ${code} (${message})\n`)
+
+  if (code === 'ECONNREFUSED') {
+    console.error('💡 PENYEBAB & SOLUSI:')
+    console.error('  1. Service MySQL belum dinyalakan di komputer Anda.')
+    console.error('  2. Jika menggunakan XAMPP / Laragon: Buka XAMPP/Laragon Control Panel -> Klik "Start" pada MySQL.')
+    console.error('  3. Jika menggunakan Services Windows: Tekan Win+R -> ketik services.msc -> cari MySQL -> Start.')
+  } else if (code === 'ER_ACCESS_DENIED_ERROR') {
+    console.error('💡 PENYEBAB & SOLUSI:')
+    console.error('  1. Password MySQL di backend/.env tidak cocok.')
+    console.error('  2. Buka file `backend/.env` lalu ubah DB_PASSWORD sesuai password MySQL lokal Anda (misal: DB_PASSWORD=root).')
+  } else {
+    console.error('💡 Pastikan MySQL server aktif dan periksa file `backend/.env`.')
+  }
+  console.error('')
+}
+
+async function tryFallbackPasswords(): Promise<string | null> {
+  const candidates = ['root', '123456', 'secret', 'admin', 'mysql', 'root123']
+  for (const pass of candidates) {
+    try {
+      const conn = await mysql.createConnection({
+        host: env.DB_HOST,
+        port: env.DB_PORT,
+        user: env.DB_USERNAME,
+        password: pass,
+      })
+      await conn.end()
+      return pass
+    } catch {
+      // continue testing
+    }
+  }
+  return null
 }
 
 async function ensureMigrationTable(connection: Connection): Promise<void> {
@@ -126,12 +163,16 @@ async function run(): Promise<void> {
       ? String(error.code)
       : ''
 
-    if (['ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'ER_ACCESS_DENIED_ERROR'].includes(code)) {
-      printConnectionError()
-    } else {
-      const message = error instanceof Error ? error.message : 'Unknown migration error'
-      console.error(`Migration failed: ${message}`)
+    printConnectionError(error)
+
+    if (code === 'ER_ACCESS_DENIED_ERROR') {
+      const workingPassword = await tryFallbackPasswords()
+      if (workingPassword !== null) {
+        console.log(`✨ DITEMUKAN PASSWORD MYSQL YANG COCOK: "${workingPassword}"`)
+        console.log(`  Buka file \`backend/.env\` lalu atur: DB_PASSWORD=${workingPassword}\n`)
+      }
     }
+
     process.exitCode = 1
   } finally {
     await connection?.end()

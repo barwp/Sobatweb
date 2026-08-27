@@ -42,9 +42,16 @@ try {
   execSync('bun run migrate', { cwd: backendDir, stdio: 'inherit' })
   execSync('bun run seed', { cwd: backendDir, stdio: 'inherit' })
   console.log('  ✅ Database migrated and seeded successfully!')
-} catch (err) {
-  console.log('  ⚠️ Could not run database migrations automatically.')
-  console.log('  Please ensure MySQL server is running on 127.0.0.1:3306 and database `sobatweb` exists, then run `npm run db:setup`')
+} catch {
+  console.log('\n==================================================')
+  console.log('  ⚠️ PERHATIAN: Service MySQL Belum Berjalan!')
+  console.log('--------------------------------------------------')
+  console.log('  Sistem membutuhkan database MySQL untuk menyimpan data.')
+  console.log('  1. Buka Control Panel XAMPP / Laragon / MySQL Service.')
+  console.log('  2. Klik tombol "Start" pada MySQL.')
+  console.error('  3. Jika MySQL menggunakan password, atur DB_PASSWORD di file `backend/.env`.')
+  console.log('  4. Jalankan kembali: npm run db:setup')
+  console.log('==================================================\n')
 }
 
 console.log('\n🎉 Setup Completed Successfully!')
